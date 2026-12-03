@@ -123,6 +123,7 @@ async def test_missed_today_only_before_first_cycle(tmp_path):
 
 async def test_llm_cycle_journal_scoring_and_api(tmp_path, monkeypatch):
     from datetime import datetime as real_dt
+    from datetime import time, timedelta
     from unittest.mock import patch
 
     from fastapi.testclient import TestClient
@@ -150,10 +151,12 @@ async def test_llm_cycle_journal_scoring_and_api(tmp_path, monkeypatch):
     # 8 days later NU is up 20% → 1d and 7d outcomes are hits
     prov.prices["NU"] = 12.0
 
+    later = real_dt.now(bot.tz).date() + timedelta(days=8)  # relative to the real clock
+
     class D(botmod.datetime):  # type: ignore[misc,valid-type]
         @classmethod
         def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
-            return real_dt(2026, 12, 2, 8, 0, tzinfo=tz)
+            return real_dt.combine(later, time(8, 0), tzinfo=tz)
 
     with patch.object(botmod, "datetime", D):
         await bot.run_cycle(notify=False)

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from poly_bot.bot import Bot
+from poly_bot.execution.sessions import session_open
 from poly_bot.execution.binance_testnet import BinanceTestnet, parse_fill, round_step, to_symbol
 from tests.conftest import FakeProvider
 from tests.integration.test_bot_cycle import settings
@@ -133,11 +134,17 @@ async def test_decide_rerun_replaces_only_orders_not_yet_at_their_open(tmp_path)
     await bot.run_cycle(notify=False)
     orders = {o["ticker"]: o for o in await bot.store.pending_orders()  # type: ignore[union-attr]
               if o["strategy"] == "llm_claude"}
-    # Decided after the 11-24 open → fills at the 11-25 open, which already happened (real clock)
-    # but has no price bar yet: locked, so the re-run must keep it
+    # Decided just before the latest US open (real clock) → fills at that open, which already
+    # happened but has no price bar yet (FakeProvider's bars end 11-24): locked, so the re-run
+    # must keep it. Relative to now so it never ages past pending_max_days.
+    now = datetime.now(timezone.utc)
+    day = now.astimezone(ZoneInfo("America/New_York")).date()
+    while day.weekday() >= 5 or session_open("US", day) > now:
+        day -= timedelta(days=1)
+    decided = session_open("US", day) - timedelta(minutes=1)
     await bot.store._conn.execute(  # type: ignore[union-attr]
         "UPDATE pending_orders SET decided_at=? WHERE id=?",
-        ("2026-11-24T16:00:00+00:00", orders["NU"]["id"]))
+        (decided.astimezone(timezone.utc).isoformat(), orders["NU"]["id"]))
     await bot.store._conn.commit()  # type: ignore[union-attr]
     await bot.store._conn.execute("DELETE FROM agent_events WHERE event_type='analysis'")  # type: ignore[union-attr]
     await bot.store._conn.commit()  # type: ignore[union-attr]

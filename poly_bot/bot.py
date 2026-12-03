@@ -125,7 +125,8 @@ class Bot:
                 settings.binance_testnet_api_key, settings.binance_testnet_api_secret,
                 base_url=str(bn.get("base_url", "https://testnet.binance.vision")),
                 max_deviation_pct=float(bn.get("max_deviation_pct", 0.02)))
-        self.risk = RiskManager.from_config(self.universe, settings.risk, md_cfg)
+        self.risk = RiskManager.from_config(self.universe, settings.risk, md_cfg,
+                                            costs_for=self.executor.costs_for)
         self.tracker = PositionTracker(base_currency=settings.base_currency)
         self.strategies: list[Strategy] = load_strategies(settings.strategies)
         for s in self.strategies:

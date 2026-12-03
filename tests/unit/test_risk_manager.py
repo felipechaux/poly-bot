@@ -69,3 +69,42 @@ def test_no_short_and_min_size(universe, quotes):
     assert not ok and "cortos" in reason
     ok, reason = rm(universe).check(OrderRequest(ticker="NU", side="BUY", value=10), quotes["NU"], snap(), TODAY)
     assert not ok and "pequeña" in reason
+
+
+def _fee_rm(universe) -> RiskManager:
+    from poly_bot.execution.paper_executor import PaperExecutor
+    return rm(universe, max_fee_pct=0.01, costs_for=PaperExecutor().costs_for)
+
+
+def test_rejects_bvc_sell_where_min_commission_eats_the_order(universe, quotes):
+    # 5 ICOLCAP ≈ 100k COP (> US$25) but the 10,000 COP minimum commission is ~10% of it
+    s = snap([("ICOLCAP.CL", "COP", 100, 20_000.0)])
+    ok, reason = _fee_rm(universe).check(
+        OrderRequest(ticker="ICOLCAP.CL", side="SELL", quantity=5), quotes["ICOLCAP.CL"], s, TODAY)
+    assert not ok and "Comisión" in reason
+
+
+def test_rejects_bvc_buy_with_fee_over_limit(universe, quotes):
+    ok, reason = _fee_rm(universe).check(
+        OrderRequest(ticker="ICOLCAP.CL", side="BUY", value=500_000.0), quotes["ICOLCAP.CL"], snap(), TODAY)
+    assert not ok and "Comisión" in reason  # 10,000 / 500,000 = 2%
+
+
+def test_allows_order_when_fee_under_limit(universe, quotes):
+    ok, _ = _fee_rm(universe).check(
+        OrderRequest(ticker="ICOLCAP.CL", side="BUY", value=2_000_000.0), quotes["ICOLCAP.CL"], snap(), TODAY)
+    assert ok  # 10,000 / 2,000,000 = 0.5%
+    ok, _ = _fee_rm(universe).check(OrderRequest(ticker="VT", side="BUY", value=200), quotes["VT"], snap(), TODAY)
+    assert ok  # US$1 / 200 = 0.5%
+
+
+def test_rejects_small_us_buy_with_fee_over_limit(universe, quotes):
+    ok, reason = _fee_rm(universe).check(OrderRequest(ticker="VT", side="BUY", value=50), quotes["VT"], snap(), TODAY)
+    assert not ok and "Comisión" in reason  # US$1 / 50 = 2%
+
+
+def test_closing_position_ignores_fee_limit(universe, quotes):
+    s = snap([("ICOLCAP.CL", "COP", 5, 20_000.0)])
+    ok, _ = _fee_rm(universe).check(
+        OrderRequest(ticker="ICOLCAP.CL", side="SELL", quantity=5), quotes["ICOLCAP.CL"], s, TODAY)
+    assert ok
