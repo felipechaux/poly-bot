@@ -130,3 +130,31 @@ async def test_guard_blocks_buys_but_keeps_exits(universe):
     sigs = await strat(client).on_daily(c)
     assert [(s.ticker, s.side) for s in sigs] == [("NU", "SELL")]
     assert any("en pausa" in n for n in c.notes)
+
+
+async def test_hold_outside_the_sleeve_is_journaled_as_avoid(universe):
+    client = FakeClaude({"resumen_mercado": "x", "acciones": [
+        idea("NU", accion="HOLD", peso=0, conf=0.4), idea("ECOPETROL.CL", accion="HOLD", peso=0, conf=0.45)]})
+    c = ctx(universe, recent_avoids={"ECOPETROL.CL"})  # already journaled this week
+    sigs = await strat(client).on_daily(c)
+    assert sigs == []
+    recs = [e for e in c.events if e["event_type"] == "recommendation"]
+    assert [(r["ticker"], r["decision"]) for r in recs] == [("NU", "AVOID")]
+    assert recs[0]["payload"]["planned"] is False and recs[0]["payload"]["price_at"] > 0
+
+
+async def test_hold_on_held_or_cached_or_conflicting_is_not_journaled(universe):
+    t = PositionTracker()
+    t.apply(Transaction(kind="DEPOSIT", currency="USD", gross=10_000.0))
+    t.apply(Transaction(kind="BUY", currency="USD", ticker="NU", quantity=10, price=10.0, gross=100.0,
+                        strategy="llm_analyst"))
+    hold_nu = FakeClaude({"resumen_mercado": "x", "acciones": [idea("NU", accion="HOLD", conf=0.6)]})
+    c = ctx(universe, tracker=t)
+    await strat(hold_nu).on_daily(c)
+    assert not [e for e in c.events if e["event_type"] == "recommendation"]  # held: P&L covers it
+
+    both = FakeClaude({"resumen_mercado": "x", "acciones": [
+        idea("ECOPETROL.CL", conf=0.5), idea("ECOPETROL.CL", accion="HOLD", conf=0.5)]})
+    c = ctx(universe)
+    await strat(both).on_daily(c)
+    assert [e["decision"] for e in c.events if e["event_type"] == "recommendation"] == ["BUY"]

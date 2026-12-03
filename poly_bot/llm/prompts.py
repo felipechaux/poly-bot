@@ -21,6 +21,8 @@ Reglas:
 los indicadores o titulares que se te dan y cítalos en "razon".
 - Prefiere no operar (HOLD o lista vacía) cuando la evidencia es débil. Las comisiones y el \
 spread COP/USD cuestan; rotar sin motivo destruye valor.
+- Un HOLD sobre un ticker que no tienes es una decisión de quedarte fuera, y también se \
+califica: aciertas si luego rinde peor que la canasta de elegibles.
 - Confianza calibrada: 0.5 = moneda al aire; >= 0.7 solo con varias señales coincidentes \
 (tendencia, momentum, noticia relevante). La mayoría de días no hay ideas de confianza alta.
 - "peso_objetivo" es la fracción del valor TOTAL de la cartera que quieres en ese activo \

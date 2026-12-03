@@ -353,7 +353,7 @@ function llm(d) {
   const o = (x) => x ? `<span class="${x.hit ? "up" : "down"}">${pct(x.ret)}</span>` : '<span class="muted">…</span>';
   $("llm-journal").innerHTML = "<tr><th>Fecha</th><th>Analista</th><th>Idea</th><th>Conf.</th><th>Peso</th><th>1d</th><th>7d</th><th>30d</th></tr>" +
     (d.journal || []).map((r) => `<tr title="${esc(r.reasoning)}"><td>${esc(r.day)}</td><td>${esc(r.analyst)}</td>
-      <td><b>${esc(r.decision)} ${esc(r.ticker)}</b>${r.planned ? "" : ' <span class="muted">(no ejecutada)</span>'}</td>
+      <td><b>${r.decision === "AVOID" ? "EVITAR" : esc(r.decision)} ${esc(r.ticker)}</b>${r.planned || r.decision === "AVOID" ? "" : ' <span class="muted">(no ejecutada)</span>'}</td>
       <td>${r.confianza == null ? "—" : r.confianza.toFixed(2)}</td><td>${pct(r.peso, false)}</td>
       <td>${o(r.outcomes["1d"])}</td><td>${o(r.outcomes["7d"])}</td><td>${o(r.outcomes["30d"])}</td></tr>`).join("");
 }

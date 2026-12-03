@@ -241,3 +241,64 @@ async def test_two_analysts_compare_side_by_side(tmp_path):
     assert d["analysts"][1]["sleeve"]["positions"] == ["ECOPETROL.CL"]
     assert {j["analyst"] for j in d["journal"]} == {"Claude", "Gemini"}
     await bot._shutdown()
+
+
+async def test_avoid_calls_are_journaled_once_and_scored(tmp_path):
+    from datetime import datetime as real_dt
+    from datetime import time, timedelta
+    from unittest.mock import patch
+
+    import poly_bot.bot as botmod
+    from tests.unit.test_llm_analyst import FakeClaude, idea, no_news
+
+    s = settings(tmp_path)
+    s.strategies["core_allocation"]["params"]["portfolio_share"] = 0.85
+    s.strategies["llm_analyst"] = {"enabled": True, "params": {"feeds": [], "max_position_pct": 0.05}}
+    prov = FakeProvider()
+    bot = Bot(s, provider=prov)
+    llm = bot.strategies[1]
+    fake = FakeClaude({"resumen_mercado": "flojo", "acciones": [idea("NU", accion="HOLD", peso=0, conf=0.4)]})
+    llm.client, llm.news_fetcher = fake, no_news
+
+    await bot.run_cycle(notify=False)
+    recs = await bot.store.events("recommendation")  # type: ignore[union-attr]
+    assert [(r["ticker"], r["decision"]) for r in recs] == [("NU", "AVOID")]
+
+    # NU falls 10% → staying out was right
+    prov.prices["NU"] = 9.0
+    later = real_dt.now(bot.tz).date() + timedelta(days=8)
+
+    class D(botmod.datetime):  # type: ignore[misc,valid-type]
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
+            return real_dt.combine(later, time(8, 0), tzinfo=tz)
+
+    with patch.object(botmod, "datetime", D):
+        await bot.run_cycle(notify=False)
+    assert fake.calls == 2
+    outcomes = await bot.store.events("outcome")  # type: ignore[union-attr]
+    assert {o["payload"]["horizon_days"] for o in outcomes} == {1, 7}
+    assert all(o["payload"]["hit"] and abs(o["payload"]["excess"] - 0.10) < 1e-9 for o in outcomes)
+    status = await bot._analyst_status(llm)
+    assert status["semaforo"].n == 1
+    await bot._shutdown()
+
+
+async def test_avoid_not_repeated_within_horizon(tmp_path):
+    from tests.unit.test_llm_analyst import FakeClaude, idea, no_news
+
+    s = settings(tmp_path)
+    s.strategies["core_allocation"]["params"]["portfolio_share"] = 0.85
+    s.strategies["llm_analyst"] = {"enabled": True, "params": {"feeds": [], "max_position_pct": 0.05}}
+    bot = Bot(s, provider=FakeProvider())
+    llm = bot.strategies[1]
+    llm.client = FakeClaude({"resumen_mercado": "x", "acciones": [idea("NU", accion="HOLD", peso=0, conf=0.4)]})
+    llm.news_fetcher = no_news
+    await bot.run_cycle(notify=False)
+    await bot.store._conn.execute("DELETE FROM agent_events WHERE event_type='analysis'")  # type: ignore[union-attr]
+    await bot.store._conn.commit()  # type: ignore[union-attr]
+    await bot.run_cycle(notify=False)  # fresh analysis, same call → no second AVOID
+    assert llm.client.calls == 2
+    recs = await bot.store.events("recommendation")  # type: ignore[union-attr]
+    assert len(recs) == 1
+    await bot._shutdown()

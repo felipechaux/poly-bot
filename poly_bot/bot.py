@@ -350,6 +350,7 @@ class Bot:
                         "guard": await self._guard(strategy, tracker),
                         "new_today": self._new_today(strategy.name, tracker, today, locked),
                         "locked": {o["ticker"] for o in locked},
+                        "recent_avoids": await self._recent_avoids(strategy),
                     },
                 )
                 signals = await strategy.on_daily(ctx)
@@ -641,6 +642,16 @@ class Bot:
                              "planned": p.get("planned", False), "confianza": p.get("confianza")},
                 )
 
+    async def _recent_avoids(self, strategy: Strategy) -> set[str]:
+        """Tickers this analyst already journaled as AVOID within its scoring horizon."""
+        if not isinstance(strategy, LLMAnalystStrategy) or self.store is None:
+            return set()
+        days = int(strategy.semaforo_cfg["horizon_days"])
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        return {r["ticker"] for r in await self.store.events("recommendation", since=since,
+                                                            strategy=strategy.name)
+                if r["decision"] == "AVOID"}
+
     async def _analyst_status(self, strategy: LLMAnalystStrategy,
                               snap: PortfolioSnapshot | None = None) -> dict[str, Any]:
         """Semáforo + sleeve P&L + guard for one analyst."""
@@ -678,7 +689,8 @@ class Bot:
                 o = outcomes.get((r["id"], h))
                 if o:
                     res.append(f"{h}d {o['ret'] * 100:+.1f}% {'✓' if o['hit'] else '✗'}")
-            lines.append(f"- {day} {r['decision']} {r['ticker']} (conf {r['payload'].get('confianza')}): "
+            decision = "HOLD fuera (no comprar)" if r["decision"] == "AVOID" else r["decision"]
+            lines.append(f"- {day} {decision} {r['ticker']} (conf {r['payload'].get('confianza')}): "
                          + (", ".join(res) or "sin resultado aún"))
         return "\n".join(lines)
 
