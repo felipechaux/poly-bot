@@ -150,9 +150,11 @@ class LLMAnalystStrategy(Strategy):
         locked: set[str] = set(ctx.extra.get("locked") or ())  # orders already at their open
         cached = bool(ctx.extra.get("cached_analysis"))
         guard = ctx.extra.get("guard")  # paused: exits only, no new buys
+        recent_avoids: set[str] = set(ctx.extra.get("recent_avoids") or ())  # AVOIDs already journaled
 
         ideas = [i for i in analysis.get("acciones", []) if isinstance(i, dict)]
         ideas.sort(key=lambda i: -float(i.get("confianza", 0)))
+        acted = {str(i.get("ticker", "")) for i in ideas if i.get("accion", "HOLD") != "HOLD"}
         signals: list[Signal] = []
         usage = analysis.get("usage", {})
         n_exec = 0
@@ -162,7 +164,22 @@ class LLMAnalystStrategy(Strategy):
             conf = float(idea.get("confianza", 0))
             weight = min(float(idea.get("peso_objetivo", 0)), self.p["max_position_pct"])
             quote = ctx.quotes.get(t)
-            if action == "HOLD" or t not in eligible or quote is None or t in locked:
+            if action == "HOLD":
+                # HOLD on a ticker the sleeve doesn't own = "stay out". Journal it as AVOID so it is
+                # scored like a sell (right if it then trails the basket): an analyst that never
+                # buys still builds a track record. Once per ticker per scoring horizon, so
+                # repeated daily calls don't inflate the semáforo with overlapping windows.
+                if (not cached and t in eligible and quote is not None and t not in held
+                        and t not in recent_avoids and t not in acted):
+                    recent_avoids.add(t)
+                    ctx.events.append({
+                        "event_type": "recommendation", "strategy": self.name, "ticker": t,
+                        "decision": "AVOID", "reasoning": str(idea.get("razon", ""))[:400],
+                        "payload": {**idea, "price_at": quote.price, "currency": quote.currency,
+                                    "as_of": str(quote.as_of), "planned": False},
+                    })
+                continue
+            if t not in eligible or quote is None or t in locked:
                 continue
             why = f"Claude {conf:.2f}: {str(idea.get('razon', ''))}"[:300]
             planned: Signal | None = None
