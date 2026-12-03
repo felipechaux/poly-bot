@@ -68,6 +68,7 @@ risk:
   max_weight_per_region:
     CO: 0.40
   min_order_value_usd: 25.0     # no generar órdenes diminutas
+  max_fee_pct: 0.01             # rechaza órdenes cuya comisión supere el 1% del monto (cerrar posición siempre pasa)
   allow_short: false
 
 # --- Estrategias ---

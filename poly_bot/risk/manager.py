@@ -3,15 +3,18 @@ Risk manager — pre-trade checks run before every order.
 
 Limits are expressed as weights of total portfolio value (base currency):
 per asset, per asset class, per region. Also: whitelist (universe), stale prices,
-minimum order size and no short selling.
+minimum order size, maximum commission as a share of the order (a fixed minimum
+commission eats small orders — e.g. 10,000 COP on a 95,000 COP BVC sell) and no short selling.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
 from poly_bot.execution.models import OrderRequest
+from poly_bot.execution.paper_executor import MarketCosts
 from poly_bot.market_data.models import Asset, Quote
 from poly_bot.market_data.universe import Universe
 from poly_bot.observability.logging import get_logger
@@ -30,6 +33,8 @@ class RiskManager:
         min_order_value_usd: float = 25.0,
         max_stale_days: int = 5,
         allow_short: bool = False,
+        max_fee_pct: float | None = None,
+        costs_for: Callable[[Asset], MarketCosts] | None = None,
     ) -> None:
         self._universe = universe
         self._max_asset = max_weight_per_asset
@@ -38,9 +43,13 @@ class RiskManager:
         self._min_order_usd = min_order_value_usd
         self._max_stale_days = max_stale_days
         self._allow_short = allow_short
+        self._max_fee_pct = max_fee_pct
+        self._costs_for = costs_for
 
     @classmethod
-    def from_config(cls, universe: Universe, risk: dict[str, Any], market_data: dict[str, Any]) -> "RiskManager":
+    def from_config(cls, universe: Universe, risk: dict[str, Any], market_data: dict[str, Any],
+                    costs_for: Callable[[Asset], MarketCosts] | None = None) -> "RiskManager":
+        max_fee = risk.get("max_fee_pct", 0.01)
         return cls(
             universe=universe,
             max_weight_per_asset=float(risk.get("max_weight_per_asset", 0.5)),
@@ -49,6 +58,8 @@ class RiskManager:
             min_order_value_usd=float(risk.get("min_order_value_usd", 25.0)),
             max_stale_days=int(market_data.get("max_stale_days", 5)),
             allow_short=bool(risk.get("allow_short", False)),
+            max_fee_pct=float(max_fee) if max_fee is not None else None,
+            costs_for=costs_for,
         )
 
     def _group_weight(self, snap: PortfolioSnapshot, attr: str, value: str) -> float:
@@ -61,6 +72,16 @@ class RiskManager:
             if a and getattr(a, attr) == value:
                 acc += snap.to(p.market_value, p.currency)
         return acc / total
+
+    def _fee_too_high(self, asset: Asset, value_ccy: float) -> str | None:
+        if self._max_fee_pct is None or self._costs_for is None or value_ccy <= 0:
+            return None
+        fee = self._costs_for(asset).commission(value_ccy)
+        ratio = fee / value_ccy
+        if ratio > self._max_fee_pct + 1e-12:
+            return (f"Comisión muy alta ({fee:,.2f} {asset.currency} = {ratio:.1%} "
+                    f"de la orden > máx {self._max_fee_pct:.1%})")
+        return None
 
     def is_stale(self, quote: Quote, today: date) -> bool:
         return (today - quote.as_of).days > self._max_stale_days
@@ -98,10 +119,15 @@ class RiskManager:
             )
             if not closing and value_usd < self._min_order_usd:
                 return False, f"Orden muy pequeña (US$ {value_usd:.2f} < {self._min_order_usd})"
+            # closing a position always goes through, whatever the fee
+            if not closing and (why := self._fee_too_high(asset, value_ccy)):
+                return False, why
             return True, ""
 
         if value_usd < self._min_order_usd:
             return False, f"Orden muy pequeña (US$ {value_usd:.2f} < {self._min_order_usd})"
+        if why := self._fee_too_high(asset, value_ccy):
+            return False, why
 
         total = snap.total_value()
         if total <= 0:
