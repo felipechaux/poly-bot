@@ -88,7 +88,9 @@ def create_app(bot: "Bot") -> FastAPI:
             alloc["asset_class"]["cash"] += snap.to(amt, ccy) / total if total else 0
             alloc["currency"][ccy] += snap.to(amt, ccy) / total if total else 0
         first = await _store().first_snapshot()
-        from poly_bot.notify.summary import SummaryInput, benchmark_returns, since_start_return
+        from poly_bot.notify.summary import (
+            SummaryInput, benchmark_returns, fx_attribution, since_start_return,
+        )
         inp = SummaryInput(snap=snap, quotes={}, universe=bot.universe, first_snapshot=first,
                            benchmarks_now={a.ticker: q.price for a in bot.universe.benchmarks
                                            if (q := (bot.last_market.quotes.get(a.ticker)
@@ -107,6 +109,7 @@ def create_app(bot: "Bot") -> FastAPI:
             "dividends_cop": snap.total_dividends("COP"),
             "return_since_start": since_start_return(inp),
             "benchmarks_since_start": benchmark_returns(inp),
+            "fx_attribution": fx_attribution(inp),
             "allocation": {k: dict(v) for k, v in alloc.items()},
         }
 
