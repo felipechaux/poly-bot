@@ -150,6 +150,8 @@ function kpis(p, s) {
     ["Total COP", money(p.total_cop, "COP")],
     ["Total USD", money(p.total_usd, "USD")],
     ["Desde inicio", `<span class="${cls(p.return_since_start)}">${pct(p.return_since_start)}</span>`, b],
+    ...(p.fx_attribution ? [["En USD", `<span class="${cls(p.fx_attribution.return_usd)}">${pct(p.fx_attribution.return_usd)}</span>`,
+      `Efecto dólar <span class="${cls(p.fx_attribution.fx_effect)}">${pct(p.fx_attribution.fx_effect)}</span>`]] : []),
     ["TRM", num(p.usdcop)],
     ["Caja", money(p.cash.COP || 0, "COP"), money(p.cash.USD || 0, "USD")],
     ["No realizado", `<span class="${cls(p.unrealized_cop)}">${money(p.unrealized_cop, "COP")}</span>`,

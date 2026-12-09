@@ -7,7 +7,7 @@ from typing import Any
 
 from poly_bot.market_data.models import Quote
 from poly_bot.market_data.universe import Universe
-from poly_bot.portfolio.models import PortfolioSnapshot
+from poly_bot.portfolio.models import PortfolioSnapshot, convert
 from poly_bot.portfolio.pnl import fmt_money, fmt_pct
 
 MAX_TRADES_LISTED = 8
@@ -25,18 +25,28 @@ class SummaryInput:
     notes: list[str] = field(default_factory=list)
 
 
-def since_start_return(inp: SummaryInput) -> float | None:
-    """Return vs deposits valued at the FX rate of the first snapshot."""
+def since_start_return(inp: SummaryInput, ccy: str | None = None) -> float | None:
+    """Return vs deposits valued at the FX rate of the first snapshot, measured in `ccy`
+    (default: base currency)."""
     first = inp.first_snapshot
     if not first:
         return None
     fx0 = first["usdcop"]
-    base = inp.snap.base_currency
-    invested0 = sum(
-        amt if ccy == base else (amt * fx0 if ccy == "USD" else amt / fx0)
-        for ccy, amt in inp.snap.deposits.items()
-    )
-    return inp.snap.total_value() / invested0 - 1 if invested0 > 0 else None
+    ccy = ccy or inp.snap.base_currency
+    invested0 = sum(convert(amt, dep_ccy, ccy, fx0) for dep_ccy, amt in inp.snap.deposits.items())
+    return inp.snap.total_value(ccy) / invested0 - 1 if invested0 > 0 else None
+
+
+def fx_attribution(inp: SummaryInput) -> dict[str, float] | None:
+    """Split the since-start return into what the holdings did (measured in USD) and what the
+    USD/COP move added on top. Only meaningful when the base currency is COP."""
+    if inp.snap.base_currency != "COP":
+        return None
+    ret_base = since_start_return(inp)
+    ret_usd = since_start_return(inp, "USD")
+    if ret_base is None or ret_usd is None:
+        return None
+    return {"return_usd": ret_usd, "fx_effect": ret_base - ret_usd}
 
 
 def benchmark_returns(inp: SummaryInput) -> dict[str, float]:
@@ -78,6 +88,8 @@ def build_daily_summary(inp: SummaryInput) -> tuple[str, str, list[str]]:
     if bench_txt:
         perf += f" (vs {bench_txt})"
     lines.append(perf)
+    if (fx := fx_attribution(inp)) is not None:
+        lines.append(f"💱 En USD {fmt_pct(fx['return_usd'])} · efecto dólar {fmt_pct(fx['fx_effect'])}")
     lines.append(
         f"💵 TRM {snap.usdcop:,.2f} · Caja {fmt_money(snap.cash.get('COP', 0), 'COP')}"
         f" + {fmt_money(snap.cash.get('USD', 0), 'USD')}"
