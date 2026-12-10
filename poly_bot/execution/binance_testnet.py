@@ -98,7 +98,8 @@ class BinanceTestnet:
             resp = await self._client.request(method, f"{self.base_url}{path}", params=params,
                                               headers=headers)
         except httpx.HTTPError as exc:
-            raise BinanceError(f"sin conexión con Binance testnet: {exc}") from exc
+            # Only the exception type: its text could carry the signed URL, and errors reach the dashboard
+            raise BinanceError(f"sin conexión con Binance testnet ({type(exc).__name__})") from exc
         if resp.status_code >= 400:
             try:
                 body = resp.json()

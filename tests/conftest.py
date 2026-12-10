@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import date, timedelta
 
 import pandas as pd
@@ -12,6 +13,18 @@ from poly_bot.market_data.provider import MarketData
 from poly_bot.market_data.universe import Universe
 
 TODAY = date(2026, 11, 24)
+
+# Dashboard login used by every API test (see the autouse fixture below)
+DASHBOARD_USER, DASHBOARD_PASSWORD = "admin", "test-password"
+AUTH = {"Authorization": "Basic " + base64.b64encode(
+    f"{DASHBOARD_USER}:{DASHBOARD_PASSWORD}".encode()).decode()}
+
+
+@pytest.fixture(autouse=True)
+def _dashboard_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DASHBOARD_USER", DASHBOARD_USER)
+    monkeypatch.setenv("DASHBOARD_PASSWORD", DASHBOARD_PASSWORD)
+    monkeypatch.delenv("ADMIN_TOKEN", raising=False)
 USDCOP = 4000.0
 
 ASSETS = [

@@ -7,7 +7,7 @@ import pytest
 
 from poly_bot.bot import Bot
 from poly_bot.market_data.orderbook import OrderBook, OrderBookError, walk_book
-from tests.conftest import FakeProvider
+from tests.conftest import AUTH, FakeProvider
 from tests.integration.test_bot_cycle import settings
 
 # BTC real price in the fake provider: 50,000
@@ -61,7 +61,7 @@ async def test_crypto_buy_walks_the_real_book(tmp_path):
     from fastapi.testclient import TestClient
 
     from poly_bot.web.api import create_app
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         d = client.get("/api/binance").json()
         assert "Ejecución cripto" in client.get("/").text
     assert d["crypto_fill"] == "orderbook" and d["book_stats_30d"]["fills"] == 1

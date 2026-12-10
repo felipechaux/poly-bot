@@ -2,23 +2,28 @@
 FastAPI dashboard + JSON API. Runs in the same process/event loop as the bot.
 
 The dashboard polls the API (daily bot — no need for WebSockets).
-Executing a cycle via POST requires `Authorization: Bearer $ADMIN_TOKEN` when ADMIN_TOKEN is set
-(dry runs without notification are open).
+Every route except /health and /robots.txt needs HTTP Basic auth (DASHBOARD_USER /
+DASHBOARD_PASSWORD; see web/security.py). On top of that, executing a real cycle or settling
+needs `X-Admin-Token: $ADMIN_TOKEN` when ADMIN_TOKEN is set. POST /api/cycle and /api/settle are
+rate limited (shared budget) so nobody can loop them.
 """
 
 from __future__ import annotations
 
 import os
+import secrets
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from poly_bot.observability.logging import get_logger
+from poly_bot.web.security import SlidingWindow, basic_auth_middleware, too_many
 
 if TYPE_CHECKING:
     from poly_bot.bot import Bot
@@ -26,15 +31,41 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+# Cycle runs (dry or real) and settles share one budget: a dry run never calls Claude/Gemini,
+# but it does download prices from Yahoo and may read Binance's public order book.
+CYCLE_LIMITS = ((3, 600.0), (20, 86_400.0))   # ≤ 3 per 10 min and ≤ 20 per day
+AUTH_FAILURE_LIMIT = (10, 900.0)              # 10 wrong passwords per IP in 15 min → 429
+CORRELATION_TTL = 1800.0                      # seconds the correlation report is reused
+
 
 def create_app(bot: "Bot") -> FastAPI:
     templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-    app = FastAPI(title="Invest Bot", version="0.3.0")
+    app = FastAPI(title="Invest Bot", version="0.3.0", docs_url=None, redoc_url=None,
+                  openapi_url=None)
     admin_token = os.environ.get("ADMIN_TOKEN", "")
+    app.middleware("http")(basic_auth_middleware(
+        user=os.environ.get("DASHBOARD_USER", "") or "admin",
+        password=os.environ.get("DASHBOARD_PASSWORD", ""),
+        failures=SlidingWindow(*AUTH_FAILURE_LIMIT)))
+    cycle_windows = [SlidingWindow(n, w) for n, w in CYCLE_LIMITS]
 
-    def _require_admin(authorization: str | None) -> None:
-        if admin_token and authorization != f"Bearer {admin_token}":
-            raise HTTPException(status_code=401, detail="unauthorized")
+    def _require_admin(token: str | None) -> None:
+        if admin_token and not (token and secrets.compare_digest(token.encode(),
+                                                                 admin_token.encode())):
+            raise HTTPException(status_code=401, detail="falta X-Admin-Token válido")
+
+    def _rate_limited() -> Response | None:
+        """429 if the shared cycle budget is spent or 409 if a cycle is running; else count it."""
+        if bot._cycle_lock.locked():
+            raise HTTPException(status_code=409, detail="ya hay un ciclo en curso")
+        wait = max(w.retry_after() for w in cycle_windows)
+        if wait > 0:
+            log.warning("web.cycle_rate_limited", retry_after=round(wait))
+            mins = max(1, round(wait / 60))
+            return too_many(wait, f"Límite de simulaciones alcanzado; intenta en ~{mins} min.")
+        for w in cycle_windows:
+            w.hit()
+        return None
 
     def _store() -> "TradeStore":
         if bot.store is None:
@@ -50,6 +81,10 @@ def create_app(bot: "Bot") -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/robots.txt", response_class=PlainTextResponse)
+    async def robots() -> str:
+        return "User-agent: *\nDisallow: /\n"
 
     # ── Read API ────────────────────────────────────────────────────────────
 
@@ -286,6 +321,35 @@ def create_app(bot: "Bot") -> FastAPI:
                               **f["payload"]} for f in reversed(fills[-30:])]
         return out
 
+    corr_cache: dict[str, Any] = {"at": 0.0, "key": None, "report": None}
+
+    @app.get("/api/correlation")
+    async def correlation() -> dict[str, Any]:
+        """Sector ETFs (assets with a `sector`) vs current positions: daily-return correlations."""
+        from poly_bot.analytics.correlation import correlation_report
+
+        snap = bot.snapshot()
+        holdings = {p.ticker: snap.weight(p.ticker) for p in snap.positions} if snap else {}
+        focus = [a.ticker for a in bot.universe if a.sector and a.asset_class == "etf"]
+        md = bot.last_market
+        key = (id(md), tuple(sorted(holdings)))
+        if corr_cache["report"] is None or corr_cache["key"] != key or \
+                time.monotonic() - corr_cache["at"] > CORRELATION_TTL:
+            if md is None:  # no cycle since start: the provider caches its download for 30 min
+                try:
+                    md = await bot._provider.fetch(list(bot.universe))
+                except Exception as exc:  # noqa: BLE001 — the page shows the reason
+                    log.warning("web.correlation_prices_failed", error=str(exc))
+                    return {"ready": False, "reason": "no se pudieron descargar los precios"}
+            report = correlation_report(md.closes, focus, holdings)
+            corr_cache.update(at=time.monotonic(), key=key, report=report)
+        sectors = {a.ticker: a.sector for a in bot.universe if a.sector}
+        exposure: dict[str, float] = defaultdict(float)
+        for t, w in holdings.items():
+            if t in sectors:
+                exposure[sectors[t]] += w
+        return {**corr_cache["report"], "sectors": sectors, "sector_exposure": dict(exposure)}
+
     @app.get("/api/backtest")
     async def backtest() -> dict[str, Any]:
         """Last saved core backtest (`poly-bot backtest`), or ready=false."""
@@ -300,19 +364,24 @@ def create_app(bot: "Bot") -> FastAPI:
 
     # ── Actions ─────────────────────────────────────────────────────────────
 
-    @app.post("/api/settle")
-    async def settle(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    @app.post("/api/settle", response_model=None)
+    async def settle(x_admin_token: str | None = Header(default=None)) -> dict[str, Any] | Response:
         """Fill pending orders whose opening price is known (admin)."""
-        _require_admin(authorization)
+        _require_admin(x_admin_token)
+        if (limited := _rate_limited()) is not None:
+            return limited
         r = await bot.settle()
         return {"executed": len(r.executed), "rejected": len(r.rejected), "title": r.title,
                 "message": r.message, "notified": r.notified}
 
-    @app.post("/api/cycle")
+    @app.post("/api/cycle", response_model=None)
     async def run_cycle(dry_run: bool = True, notify: bool = False,
-                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+                        x_admin_token: str | None = Header(default=None)
+                        ) -> dict[str, Any] | Response:
         if not dry_run or notify:  # simulating is harmless; executing/notifying needs the token
-            _require_admin(authorization)
+            _require_admin(x_admin_token)
+        if (limited := _rate_limited()) is not None:
+            return limited
         result = await bot.run_cycle(dry_run=dry_run, notify=notify)
         return {
             "day": str(result.day), "dry_run": result.dry_run,

@@ -134,6 +134,8 @@ strategies:
 # --- Universo seguido ---
 # market: BVC | US | CRYPTO  ·  currency se infiere del market (BVC→COP, resto→USD)
 # asset_class: etf | equity | bond | commodity | crypto  ·  region: CO | US | LATAM | GLOBAL | INTL | EM
+# sector (opcional): etiqueta en el dashboard. Los ETF con sector se cruzan con las posiciones en
+#   «Correlación sectorial» para ver si concentran riesgo (p. ej. NVIDIA está en SOXX, SMH y BOTZ).
 # benchmark: true → se usa para comparar desempeño
 # Tickers verificados en yfinance el 2026-11-24. Excluidos por baja liquidez/datos:
 # NUTRESA.CL, GRUPOAVAL.CL, CNEC.CL, PFDAVVNDA.CL, BOGOTA.CL, ^COLCAP (sin datos), GXG (ahora COLO).
@@ -183,10 +185,15 @@ universe:
   - {ticker: VEA,   name: "Developed ex-US",      market: US, asset_class: etf, region: INTL}
   - {ticker: VWO,   name: "Emerging Markets (Vanguard)", market: US, asset_class: etf, region: EM}
   - {ticker: EEM,   name: "Emerging Markets (iShares)",  market: US, asset_class: etf, region: EM}
+  # ETFs sectoriales (paper trading, como todo el universo). Ojo: NVIDIA pesa en SOXX, SMH y BOTZ.
+  - {ticker: SOXX,  name: "iShares Semiconductor",       market: US, asset_class: etf, region: US, sector: semiconductores}
+  - {ticker: SMH,   name: "VanEck Semiconductor",        market: US, asset_class: etf, region: US, sector: semiconductores}
+  - {ticker: BOTZ,  name: "Global X Robotics & AI",      market: US, asset_class: etf, region: GLOBAL, sector: robotica}
+  - {ticker: ROBO,  name: "ROBO Global Robotics & Automation", market: US, asset_class: etf, region: GLOBAL, sector: robotica}
   # Acciones grandes US / global
   - {ticker: AAPL,  name: "Apple",       market: US, asset_class: equity, region: US}
   - {ticker: MSFT,  name: "Microsoft",   market: US, asset_class: equity, region: US}
-  - {ticker: NVDA,  name: "NVIDIA",      market: US, asset_class: equity, region: US}
+  - {ticker: NVDA,  name: "NVIDIA",      market: US, asset_class: equity, region: US, sector: semiconductores}
   - {ticker: AMZN,  name: "Amazon",      market: US, asset_class: equity, region: US}
   - {ticker: GOOGL, name: "Alphabet",    market: US, asset_class: equity, region: US}
   - {ticker: META,  name: "Meta",        market: US, asset_class: equity, region: US}
@@ -195,8 +202,8 @@ universe:
   - {ticker: JPM,   name: "JPMorgan",    market: US, asset_class: equity, region: US}
   - {ticker: V,     name: "Visa",        market: US, asset_class: equity, region: US}
   - {ticker: MA,    name: "Mastercard",  market: US, asset_class: equity, region: US}
-  - {ticker: AVGO,  name: "Broadcom",    market: US, asset_class: equity, region: US}
-  - {ticker: AMD,   name: "AMD",         market: US, asset_class: equity, region: US}
+  - {ticker: AVGO,  name: "Broadcom",    market: US, asset_class: equity, region: US, sector: semiconductores}
+  - {ticker: AMD,   name: "AMD",         market: US, asset_class: equity, region: US, sector: semiconductores}
   - {ticker: LLY,   name: "Eli Lilly",   market: US, asset_class: equity, region: US}
   - {ticker: UNH,   name: "UnitedHealth", market: US, asset_class: equity, region: US}
   - {ticker: XOM,   name: "ExxonMobil",  market: US, asset_class: equity, region: US}
@@ -205,8 +212,8 @@ universe:
   - {ticker: COST,  name: "Costco",      market: US, asset_class: equity, region: US}
   - {ticker: WMT,   name: "Walmart",     market: US, asset_class: equity, region: US}
   - {ticker: NFLX,  name: "Netflix",     market: US, asset_class: equity, region: US}
-  - {ticker: TSM,   name: "TSMC",        market: US, asset_class: equity, region: INTL}
-  - {ticker: ASML,  name: "ASML",        market: US, asset_class: equity, region: INTL}
+  - {ticker: TSM,   name: "TSMC",        market: US, asset_class: equity, region: INTL, sector: semiconductores}
+  - {ticker: ASML,  name: "ASML",        market: US, asset_class: equity, region: INTL, sector: semiconductores}
   - {ticker: BABA,  name: "Alibaba",     market: US, asset_class: equity, region: EM}
   # Bonos
   - {ticker: BND,   name: "Vanguard Total Bond", market: US, asset_class: bond, region: US}

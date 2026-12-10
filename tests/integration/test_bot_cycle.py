@@ -9,7 +9,7 @@ import pytest
 from poly_bot.bot import Bot
 from poly_bot.config.settings import Settings
 from poly_bot.market_data.models import Dividend
-from tests.conftest import ASSETS, TODAY, FakeProvider
+from tests.conftest import AUTH, ASSETS, TODAY, FakeProvider
 
 
 def settings(tmp_path) -> Settings:
@@ -104,10 +104,10 @@ def test_api_cycle_requires_token_only_for_real_runs(tmp_path, monkeypatch):
 
     monkeypatch.setenv("ADMIN_TOKEN", "s3cret")
     bot = Bot(settings(tmp_path), provider=FakeProvider())
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         assert client.post("/api/cycle?dry_run=true").status_code == 200
         assert client.post("/api/cycle?dry_run=false").status_code == 401
-        ok = client.post("/api/cycle?dry_run=false", headers={"Authorization": "Bearer s3cret"})
+        ok = client.post("/api/cycle?dry_run=false", headers={"X-Admin-Token": "s3cret"})
         assert ok.status_code == 200 and ok.json()["executed"]
         assert client.get("/api/portfolio").json()["ready"] is True
 
@@ -168,7 +168,7 @@ async def test_llm_cycle_journal_scoring_and_api(tmp_path, monkeypatch):
     assert all(o["payload"]["basket_ret"] == 0 for o in outcomes)
     assert all(abs(o["payload"]["excess"] - 0.20) < 1e-9 for o in outcomes)
 
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         d = client.get("/api/llm").json()
     a = d["analysts"][0]
     assert a["name"] == "llm_analyst" and a["label"] == "Claude"
@@ -235,7 +235,7 @@ async def test_two_analysts_compare_side_by_side(tmp_path):
     assert "Claude" in r.message and "Gemini" in r.message
     assert "NU" not in gemini.client.last_schema["properties"]["acciones"]["items"]["properties"]["ticker"]["enum"]
 
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         d = client.get("/api/llm").json()
     assert [a["label"] for a in d["analysts"]] == ["Claude", "Gemini"]
     assert d["analysts"][1]["sleeve"]["positions"] == ["ECOPETROL.CL"]

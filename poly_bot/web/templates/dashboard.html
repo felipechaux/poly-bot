@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
+<meta name="description" content="Invest Bot: portafolio simulado (paper trading) en COP y USD, analistas IA y resumen diario. No es asesoría financiera.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1115'/%3E%3Cpath d='M6 22l6-6 5 4 9-10' fill='none' stroke='%232fbf71' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>Invest Bot</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
+        integrity="sha512-CQBWl4fJHWbryGE+Pc7UAxWMUMNMWzWxF4SQo9CgkJIN1kx6djDQZjh3Y8SZ1d+6I+1zze6Z7kHXO7q3UyZAWw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
   :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e6e8ee; --muted:#8b92a3;
           --up:#2fbf71; --down:#e5484d; --accent:#5b8def; }
@@ -43,13 +48,16 @@
   .chart-box { position:relative; height:260px; }
   .pill.binance { background:#3a3215; color:#f0b90b; }
   .pill.sim { background:#24304a; color:#a9c2ff; }
+  .pill.sector { background:#2a2238; color:#c7a6f5; }
+  .state-error { color:var(--down); }
+  td.rho { font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
 <header>
   <div>
     <h1>Invest Bot <span class="badge" id="mode">paper</span></h1>
-    <div class="muted" id="next">—</div>
+    <div class="muted" id="next">Cargando…</div>
   </div>
   <div class="muted">Simulado · no es asesoría financiera</div>
 </header>
@@ -83,9 +91,17 @@
   </section>
 
   <section class="card">
+    <h2>Correlación sectorial <span class="muted">· ¿estos ETFs concentran el riesgo que ya tienes?</span></h2>
+    <p class="muted" id="corr-sub">Cargando…</p>
+    <div class="table-wrap"><table id="corr"></table></div>
+    <div class="muted" id="corr-notes" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
     <h2>Universo seguido</h2>
     <div class="controls">
       <select id="f-region"><option value="">Todas las regiones</option></select>
+      <select id="f-sector"><option value="">Todos los sectores</option></select>
       <select id="f-trend"><option value="">Toda tendencia</option>
         <option>alcista</option><option>mixta</option><option>bajista</option></select>
       <input id="f-text" placeholder="Buscar (ej. NU)" size="14">
@@ -118,7 +134,7 @@
 
   <section class="card">
     <h2>Último resumen</h2>
-    <pre id="summary">—</pre>
+    <pre id="summary" class="muted">Cargando…</pre>
     <div class="controls" style="margin-top:10px">
       <button id="btn-dry">Simular ciclo (dry run)</button>
     </div>
@@ -138,7 +154,13 @@ const money = (v, c) => v == null ? "—" : c === "COP"
   : "US$ " + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (v, d = 2) => v == null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d });
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const get = async (u) => (await fetch(u)).json();
+async function get(u) {
+  const r = await fetch(u);
+  if (!r.ok) throw new Error(r.status === 401 ? "sesión no autorizada (recarga la página)"
+    : r.status === 503 ? "servicio no disponible" : `HTTP ${r.status}`);
+  return r.json();
+}
+let simShown = false;
 
 let universe = [], sortKey = "ret_3m", sortDir = -1, chart, btChart;
 
@@ -164,12 +186,12 @@ function kpis(p, s) {
 function alloc(id, obj) {
   const rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
   $(id).innerHTML = rows.map(([k, v]) =>
-    `<div class="alloc-row"><span>${esc(k)}</span><div class="bar"><div style="width:${(v * 100).toFixed(1)}%"></div></div><span class="muted">${pct(v, false)}</span></div>`).join("") || '<span class="muted">—</span>';
+    `<div class="alloc-row"><span>${esc(k)}</span><div class="bar"><div style="width:${(v * 100).toFixed(1)}%"></div></div><span class="muted">${pct(v, false)}</span></div>`).join("") || '<span class="muted">Sin datos todavía</span>';
 }
 
 function positions(rows) {
   const head = "<tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>Valor</th><th>Peso</th><th>P&amp;L</th></tr>";
-  $("positions").innerHTML = head + rows.map((p) => `<tr>
+  $("positions").innerHTML = rows.length === 0 ? head + '<tr><td class="muted" colspan="6">Sin posiciones todavía.</td></tr>' : head + rows.map((p) => `<tr>
     <td><b>${esc(p.ticker)}</b><div class="muted">${esc(p.name)}</div></td>
     <td>${num(p.quantity, 4)}</td><td>${num(p.price)}</td>
     <td>${money(p.market_value, p.currency)}</td><td>${pct(p.weight, false)}</td>
@@ -178,13 +200,14 @@ function positions(rows) {
 
 function renderUniverse() {
   const r = $("f-region").value, t = $("f-trend").value, q = $("f-text").value.trim().toUpperCase();
-  const rows = universe.filter((a) => (!r || a.region === r) && (!t || a.trend === t) &&
+  const sec = $("f-sector").value;
+  const rows = universe.filter((a) => (!r || a.region === r) && (!t || a.trend === t) && (!sec || a.sector === sec) &&
     (!q || a.ticker.includes(q) || (a.name || "").toUpperCase().includes(q)));
   rows.sort((a, b) => ((a[sortKey] ?? -1e9) > (b[sortKey] ?? -1e9) ? 1 : -1) * sortDir);
   const cols = [["ticker", "Activo"], ["price", "Precio"], ["ret_1d", "1d"], ["ret_1m", "1m"],
                 ["ret_3m", "3m"], ["ret_1y", "1a"], ["vol_annual", "Vol"], ["trend", "Tendencia"]];
   $("universe").innerHTML = "<tr>" + cols.map(([k, l]) => `<th data-k="${k}">${l}${sortKey === k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>" +
-    rows.map((a) => `<tr><td><b>${esc(a.ticker)}</b> <span class="muted">${esc(a.region)}</span><div class="muted">${esc(a.name)}</div></td>
+    rows.map((a) => `<tr><td><b>${esc(a.ticker)}</b> <span class="muted">${esc(a.region)}</span>${a.sector ? ` <span class="pill sector">${esc(a.sector)}</span>` : ""}<div class="muted">${esc(a.name)}</div></td>
       <td>${num(a.price)} <span class="muted">${a.currency}</span></td>
       ${["ret_1d", "ret_1m", "ret_3m", "ret_1y"].map((k) => `<td class="${cls(a[k])}">${pct(a[k])}</td>`).join("")}
       <td>${pct(a.vol_annual, false)}</td><td><span class="pill ${a.trend}">${a.trend}</span></td></tr>`).join("");
@@ -360,6 +383,41 @@ function llm(d) {
       <td>${o(r.outcomes["1d"])}</td><td>${o(r.outcomes["7d"])}</td><td>${o(r.outcomes["30d"])}</td></tr>`).join("");
 }
 
+function correlation(d) {
+  if (!d.ready) {
+    $("corr-sub").textContent = "Sin datos todavía: " + (d.reason || "esperando precios.");
+    $("corr").innerHTML = ""; $("corr-notes").textContent = ""; return;
+  }
+  const f2 = (x) => x == null ? "—" : x.toFixed(2).replace(".", ",");
+  const cell = (r) => {
+    if (r == null) return '<td class="rho muted">—</td>';
+    const a = Math.min(Math.abs(r), 1) * 0.55, rgb = r >= 0 ? "229,72,77" : "91,141,239";
+    return `<td class="rho" style="background:rgba(${rgb},${a.toFixed(2)})">${f2(r)}</td>`;
+  };
+  const cols = d.columns || [], w = d.weights || {};
+  $("corr-sub").textContent = d.columns.length
+    ? `Correlación de retornos diarios, últimos ${d.window_days} días hábiles hasta ${d.as_of} (moneda local de cada activo). ≥ ${f2(d.threshold)} = se mueven juntos.`
+    : `Sin posiciones todavía: solo se comparan los ETFs entre sí (${d.window_days} días hábiles hasta ${d.as_of}).`;
+  const peers = d.rows.map((r) => r.ticker);
+  $("corr").innerHTML = "<tr><th>ETF</th>" + peers.map((t) => `<th>${esc(t)}</th>`).join("") +
+    cols.map((c) => `<th title="${c === "Cartera" ? "Retorno ponderado de las posiciones actuales" : "Peso " + pct(w[c], false)}">${esc(c.replace(".CL", ""))}${w[c] != null ? `<div class="muted">${pct(w[c], false)}</div>` : ""}</th>`).join("") + "</tr>" +
+    d.rows.map((r) => `<tr><td><b>${esc(r.ticker)}</b> <span class="pill sector">${esc(d.sectors?.[r.ticker] || "")}</span></td>` +
+      peers.map((t) => t === r.ticker ? '<td class="rho muted">1,00</td>' : cell(r.peers[t])).join("") +
+      cols.map((c) => cell(r.vs[c])).join("") + "</tr>").join("");
+  const notes = [];
+  d.rows.forEach((r, i) => peers.slice(i + 1).forEach((t) => {
+    if ((r.peers[t] ?? 0) >= 0.95) notes.push(`${esc(r.ticker)} y ${esc(t)}: ρ ${f2(r.peers[t])}, casi el mismo ETF; tener ambos no diversifica.`);
+  }));
+  d.rows.filter((r) => r.high.length).forEach((r) => notes.push(
+    `${esc(r.ticker)} se mueve con ${r.high.map((c) => `${esc(c.replace(".CL", ""))} (${f2(r.vs[c])})`).join(", ")}: sumarlo concentra riesgo en lo que ya tienes.`));
+  const exp = Object.entries(d.sector_exposure || {});
+  notes.push("Exposición directa por sector: " + (exp.length
+    ? exp.map(([k, v]) => `${esc(k)} ${pct(v, false)}`).join(" · ")
+    : "ninguna posición etiquetada con sector.") +
+    " NVIDIA está entre las mayores posiciones de SOXX, SMH, BOTZ y también de QQQ (core), así que el riesgo se suma aunque no tengas NVDA directo.");
+  $("corr-notes").innerHTML = notes.map((n) => "• " + n).join("<br>");
+}
+
 function orders(d) {
   $("orders-note").textContent = d.fill_mode === "next_open"
     ? `Se deciden a las 8:00 y se ejecutan al precio de apertura (BVC/EE. UU.); liquidación a las ${d.settle_time}. Cripto se ejecuta al momento.`
@@ -380,11 +438,20 @@ async function refresh() {
     $("mode").textContent = s.mode;
     const jobLabel = s.next_job === "settle" ? "Próxima ejecución de órdenes: "
       : (s.next_job || "").startsWith("scan:") ? "Próximo escaneo (" + s.next_job.slice(5) + "): " : "Próxima decisión: ";
-    $("next").textContent = s.next_run_at ? jobLabel + new Date(s.next_run_at).toLocaleString("es-CO") : "";
-    if (s.last_cycle) $("summary").textContent = s.last_cycle.title + "\n\n" + s.last_cycle.message;
+    $("next").classList.remove("state-error");
+    $("next").textContent = s.next_run_at ? jobLabel + new Date(s.next_run_at).toLocaleString("es-CO")
+      : s.running ? "Sin próxima ejecución programada todavía" : "Bot detenido: sin ejecuciones programadas";
+    if (!simShown) {
+      $("summary").classList.toggle("muted", !s.last_cycle);
+      $("summary").classList.remove("state-error");
+      $("summary").textContent = s.last_cycle ? s.last_cycle.title + "\n\n" + s.last_cycle.message
+        : "Sin datos todavía: aún no ha corrido ningún ciclo. Usa «Simular ciclo» para ver una vista previa.";
+    }
     universe = u.assets;
     const regions = [...new Set(universe.map((a) => a.region))].sort();
     const sel = $("f-region"); if (sel.options.length === 1) regions.forEach((r) => sel.add(new Option(r, r)));
+    const sectors = [...new Set(universe.map((a) => a.sector).filter(Boolean))].sort();
+    const ssel = $("f-sector"); if (ssel.options.length === 1) sectors.forEach((r) => ssel.add(new Option(r, r)));
     kpis(p, s); alloc("alloc-class", p.allocation?.asset_class); alloc("alloc-region", p.allocation?.region);
     alloc("alloc-currency", p.allocation?.currency); positions(pos.positions); renderUniverse();
     equity(eq.snapshots); txs(t.transactions);
@@ -392,16 +459,32 @@ async function refresh() {
     get("/api/orders").then(orders).catch(() => {});
     get("/api/binance").then((d) => { orderbook(d); binance(d); }).catch(() => {});
     get("/api/backtest").then(backtest).catch(() => {});
-  } catch (e) { console.error(e); }
+    get("/api/correlation").then(correlation).catch((e) => {
+      $("corr-sub").innerHTML = `<span class="state-error">No se pudo cargar la correlación: ${esc(e.message)}</span>`;
+    });
+  } catch (e) {
+    console.error(e);
+    const msg = "No se pudo cargar la API: " + e.message;
+    $("next").textContent = msg; $("next").classList.add("state-error");
+    if (!simShown) { $("summary").textContent = msg; $("summary").classList.add("state-error"); }
+    if (!$("kpis").children.length) $("kpis").innerHTML = `<div class="card state-error">${esc(msg)}</div>`;
+  }
 }
 
-["f-region", "f-trend"].forEach((id) => $(id).onchange = renderUniverse);
+["f-region", "f-sector", "f-trend"].forEach((id) => $(id).onchange = renderUniverse);
 $("f-text").oninput = renderUniverse;
 $("btn-dry").onclick = async () => {
-  $("summary").textContent = "Simulando…";
-  const r = await fetch("/api/cycle?dry_run=true", { method: "POST" });
-  const j = await r.json();
-  $("summary").textContent = r.ok ? j.title + "\n\n" + j.message : "Error: " + (j.detail || r.status);
+  const btn = $("btn-dry"), out = $("summary");
+  btn.disabled = true; simShown = true;
+  out.classList.remove("muted", "state-error"); out.textContent = "Simulando…";
+  try {
+    const r = await fetch("/api/cycle?dry_run=true", { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) out.textContent = "[Simulación, no se ejecutó nada]\n" + j.title + "\n\n" + j.message;
+    else { out.classList.add("state-error"); out.textContent = "Error: " + (j.detail || "HTTP " + r.status); }
+  } catch (e) {
+    out.classList.add("state-error"); out.textContent = "Error de red: " + e.message;
+  } finally { btn.disabled = false; }
 };
 refresh();
 setInterval(refresh, 60000);
