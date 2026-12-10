@@ -1,5 +1,10 @@
 # HTTPS automático (Let's Encrypt). DOMAIN viene del .env del servidor.
+# El login (HTTP Basic) lo pide la app (DASHBOARD_PASSWORD), así protege igual Caddy, el túnel y local.
 {$DOMAIN} {
 	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
 	reverse_proxy invest-bot:8080
 }

@@ -19,6 +19,7 @@ class Asset(BaseModel):
     market: Market = "US"
     asset_class: str = "equity"  # etf | equity | bond | commodity | crypto
     region: str = "US"
+    sector: str = ""  # optional label shown on the dashboard, e.g. semiconductores, robotica
     benchmark: bool = False
 
     @property

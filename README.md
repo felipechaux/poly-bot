@@ -67,6 +67,10 @@ yfinance (cierres + dividendos + USD/COP)
 - **Estado**: todo es una transacción en `data/invest_bot.db` (ledger); al reiniciar se reconstruye.
   La base vieja de Polymarket (`data/poly_bot.db`) queda intacta.
 - **Benchmarks**: `VT` (global) e `ICOLCAP.CL` (proxy de COLCAP; `^COLCAP` no tiene datos en Yahoo).
+- **Sectores** (solo paper trading): ETFs de semiconductores (`SOXX`, `SMH`) y robótica (`BOTZ`, `ROBO`)
+  en el universo, con etiqueta `sector`. El dashboard cruza su correlación diaria (6 meses) con cada
+  posición y con la cartera para ver si sumarlos concentra riesgo (NVIDIA pesa en SOXX, SMH, BOTZ y QQQ).
+  Los analistas IA pueden escogerlos como cualquier otro activo del universo, siempre en simulado.
 
 Todo se configura en [`config/default.yaml`](config/default.yaml): capital inicial, universo,
 pesos objetivo, costos, límites y horario.
@@ -101,7 +105,7 @@ make tunnel-url                   # URL pública HTTPS del dashboard (para el iP
   (`*.trycloudflare.com`, **cambia en cada reinicio del contenedor `tunnel`**). Una URL fija requiere
   un túnel con nombre en una zona DNS gestionada por Cloudflare.
 - La Mac debe estar encendida y despierta a las 17:00; si el ciclo se perdió, corre al arrancar.
-- Ejecutar un ciclo real por API exige `ADMIN_TOKEN`; el botón de simulación (dry run) no.
+- El dashboard pide usuario y contraseña (ver [Seguridad](#seguridad)); sin `DASHBOARD_PASSWORD` responde 503.
 
 ### Login de Claude en el servidor (suscripción, sin API key)
 
@@ -131,6 +135,37 @@ SHA-512 en el `Dockerfile` (el manifest oficial indica cómo actualizarlo).
 2. Genera un topic secreto: `python3 -c "import secrets; print('invest-' + secrets.token_urlsafe(16))"`.
 3. Ponlo en `.env` como `NTFY_TOPIC=...` y suscríbete al mismo topic en la app.
 4. `make notify-test`.
+
+## Seguridad
+
+- **Login en todo el sitio**: la app exige HTTP Basic (`DASHBOARD_USER` / `DASHBOARD_PASSWORD` en el
+  `.env` del servidor) en el dashboard y en toda la API; solo `/health` y `/robots.txt` quedan abiertos.
+  Está en la app y no solo en Caddy, así protege igual por Caddy, por el túnel de Cloudflare y en local.
+  Sin contraseña el sitio responde 503 (cerrado por defecto). 10 contraseñas erradas desde una IP en
+  15 min → 429. Siempre detrás de HTTPS (Caddy), porque Basic envía la clave en cada petición.
+- **Acciones**: `POST /api/cycle` y `POST /api/settle` comparten un límite de 3 cada 10 min y 20 al día
+  (429 con `Retry-After`) y 409 si ya hay un ciclo corriendo. El dry run nunca llama a Claude ni a
+  Gemini, pero sí descarga precios de Yahoo y puede leer el libro público de Binance. Un ciclo real o
+  una liquidación por API exigen además `X-Admin-Token: $ADMIN_TOKEN`.
+- **Llaves**: solo en el `.env` del servidor (ignorado por git y por la imagen Docker). Claude y Gemini
+  usan login de suscripción en volúmenes (`claude_auth`, `gemini_auth`), no API keys: el bot borra
+  `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` y `GOOGLE_API_KEY` del entorno de cada CLI. Ninguna respuesta
+  de la API incluye llaves, tokens ni el topic de ntfy.
+- **Binance, permisos mínimos**: las llaves del testnet (`BINANCE_TESTNET_*`) deben tener solo lectura
+  y trading spot, **nunca retiros** (withdrawals) y, si la consola lo permite, restringidas a la IP del
+  servidor. El bot no usa llaves de Binance real; el libro de órdenes real es público y sin llaves.
+- `noindex` (meta + cabecera `X-Robots-Tag` + `robots.txt`), `X-Frame-Options: DENY`, HSTS en Caddy y
+  Chart.js con hash SRI.
+
+Activar en el servidor (una vez, **antes** de mergear este cambio):
+
+```bash
+ssh ubuntu@<servidor>
+cd ~/invest-bot
+echo "DASHBOARD_USER=admin" >> .env
+echo "DASHBOARD_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> .env
+grep DASHBOARD_PASSWORD .env    # guárdala en tu gestor de contraseñas
+```
 
 ## Fuentes de datos
 

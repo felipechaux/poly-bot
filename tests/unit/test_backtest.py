@@ -86,13 +86,13 @@ async def test_api_serves_the_saved_backtest(tmp_path, monkeypatch):
     import poly_bot.analytics.backtest as bt
     from poly_bot.bot import Bot
     from poly_bot.web.api import create_app
-    from tests.conftest import FakeProvider
+    from tests.conftest import AUTH, FakeProvider
 
     path = tmp_path / "bt.json"
     monkeypatch.setattr(bt, "RESULT_PATH", path)
     monkeypatch.setattr(bt.load_result, "__defaults__", (path,))
     bot = Bot(settings(tmp_path), provider=FakeProvider())
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         assert client.get("/api/backtest").json() == {"ready": False}
         save_result(await run_backtest(bt_settings(tmp_path), years=1, history=history()), path)
         d = client.get("/api/backtest").json()

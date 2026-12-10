@@ -12,7 +12,7 @@ import httpx
 from poly_bot.bot import Bot
 from poly_bot.execution.sessions import session_open
 from poly_bot.execution.binance_testnet import BinanceTestnet, parse_fill, round_step, to_symbol
-from tests.conftest import FakeProvider
+from tests.conftest import AUTH, FakeProvider
 from tests.integration.test_bot_cycle import settings
 from tests.unit.test_llm_analyst import FakeClaude, idea, no_news
 
@@ -222,7 +222,7 @@ async def test_crypto_orders_fill_on_binance_testnet(tmp_path):
 
     from poly_bot.web.api import create_app
     bot.binance_state = "on"
-    with TestClient(create_app(bot)) as client:
+    with TestClient(create_app(bot), headers=AUTH) as client:
         d = client.get("/api/binance").json()
         assert "Binance Spot Testnet" in client.get("/").text
     assert d["state"] == "on" and d["balances"] == {"USDT": 9000.0, "BTC": 1.02}
