@@ -360,10 +360,10 @@ function llm(d) {
     ["Modelo", (a) => esc(a.model)],
     ["Semáforo", (a) => `${dot[a.semaforo.color] || "⚪"} ${esc(a.semaforo.label)}` +
       (a.semaforo.mean_excess == null ? "" : ` <span class="muted">(exceso ${pct(a.semaforo.mean_excess)} vs azar, ${a.semaforo.horizon_days}d)</span>`)],
-    ["Estado", (a) => a.guard ? `<span class="down">⛔ en pausa: ${esc(a.guard)}</span>` : '<span class="up">activo</span>'],
+    ["Estado", (a) => a.shadow ? '<span class="muted">👻 modo sombra: registra ideas, sin dinero</span>' : a.guard ? `<span class="down">⛔ en pausa: ${esc(a.guard)}</span>` : '<span class="up">activo</span>'],
     ["P&L cartera", (a) => `<span class="${cls(a.sleeve.pnl)}">${money(a.sleeve.pnl, d.base_currency)}</span>
       <span class="muted">${pct(a.sleeve.pnl_pct)}</span>`],
-    ["Invertido / tope", (a) => `${money(a.sleeve.value, d.base_currency)} / ${money(a.sleeve.cap, d.base_currency)}`],
+    ["Invertido / tope", (a) => a.shadow ? '<span class="muted">— (sin dinero)</span>' : `${money(a.sleeve.value, d.base_currency)} / ${money(a.sleeve.cap, d.base_currency)}`],
     ["Posiciones", (a) => esc(a.sleeve.positions.join(", ") || "—")],
     ["Acierto 1d", (a) => hr(a, "1d")], ["Acierto 7d", (a) => hr(a, "7d")], ["Acierto 30d", (a) => hr(a, "30d")],
     ["Tokens hoy", (a) => `${k(a.usage.tokens_today)} <span class="muted">(${a.usage.calls_today} llamada/s)</span>`],

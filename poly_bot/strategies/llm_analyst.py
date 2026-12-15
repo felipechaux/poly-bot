@@ -14,6 +14,10 @@ Flow per daily cycle:
 
 Every BUY/SELL idea is journaled as a `recommendation` event so its 1/7/30-day outcome can be
 scored later, executed or not.
+
+`shadow: true` keeps the analyst running with no money: it still gets the same prompt (sleeve
+limits included, so its ideas stay comparable with its past ones) and every idea is journaled
+and scored, but it never opens a position. Exits on anything it still holds are allowed.
 """
 
 from __future__ import annotations
@@ -73,6 +77,7 @@ class LLMAnalystStrategy(Strategy):
             raise ValueError(f"{self.name}: unknown provider '{self.provider}' (claude | agy)")
         self.news_fetcher: NewsFetcher = news_fetcher or fetch_headlines
         self.excluded: set[str] = set(self._param("exclude", []) or [])
+        self.shadow = bool(self._param("shadow", False))  # journal and score ideas, never buy
 
     def eligible(self, ctx: DailyContext) -> list[str]:
         """Universe minus core targets minus tickers another strategy already holds."""
@@ -181,10 +186,11 @@ class LLMAnalystStrategy(Strategy):
                 continue
             if t not in eligible or quote is None or t in locked:
                 continue
-            why = f"Claude {conf:.2f}: {str(idea.get('razon', ''))}"[:300]
+            why = f"{self.label} {conf:.2f}: {str(idea.get('razon', ''))}"[:300]
             planned: Signal | None = None
 
-            if action == "BUY" and conf >= self.p["min_confidence"] and t not in stopped and not guard:
+            if (action == "BUY" and conf >= self.p["min_confidence"] and t not in stopped
+                    and not guard and not self.shadow):
                 is_new = t not in held
                 if is_new and (n_positions >= self.p["max_positions"]
                                or new_today >= self.p["max_new_per_day"]):
@@ -218,7 +224,9 @@ class LLMAnalystStrategy(Strategy):
                                 "as_of": str(quote.as_of), "planned": planned is not None},
                 })
 
-        if guard:
+        if self.shadow and not cached:
+            ctx.notes.append(f"👻 {self.label} en modo sombra: registra y califica ideas, no invierte")
+        elif guard:
             ctx.notes.append(f"⛔ {self.label} en pausa (solo ventas): {guard}")
         if not cached:
             tokens = int(usage.get("total_tokens", 0))

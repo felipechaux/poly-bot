@@ -250,6 +250,7 @@ def create_app(bot: "Bot") -> FastAPI:
                 "sleeve": status["sleeve"],
                 "semaforo": status["semaforo"].as_dict(),
                 "guard": status["guard"],
+                "shadow": st.shadow,
             })
         labels = {a["name"]: a["label"] for a in analysts}
         return {

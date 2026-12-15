@@ -158,3 +158,18 @@ async def test_hold_on_held_or_cached_or_conflicting_is_not_journaled(universe):
     c = ctx(universe)
     await strat(both).on_daily(c)
     assert [e["decision"] for e in c.events if e["event_type"] == "recommendation"] == ["BUY"]
+
+
+async def test_shadow_journals_ideas_but_never_buys(universe):
+    t = PositionTracker()
+    t.apply(Transaction(kind="DEPOSIT", currency="USD", gross=10_000.0))
+    t.apply(Transaction(kind="BUY", currency="USD", ticker="NU", quantity=10, price=10.0, gross=100,
+                        strategy="llm_analyst"))  # left over from before shadow mode
+    client = FakeClaude({"resumen_mercado": "x", "acciones": [
+        idea("ECOPETROL.CL", conf=0.9), idea("NU", accion="SELL", peso=0.0, conf=0.8)]})
+    c = ctx(universe, t)
+    sigs = await strat(client, shadow=True).on_daily(c)
+    assert [(s.ticker, s.side) for s in sigs] == [("NU", "SELL")]  # exits still allowed
+    recs = {e["ticker"]: e for e in c.events if e["event_type"] == "recommendation"}
+    assert recs["ECOPETROL.CL"]["decision"] == "BUY" and recs["ECOPETROL.CL"]["payload"]["planned"] is False
+    assert any("modo sombra" in n for n in c.notes)
