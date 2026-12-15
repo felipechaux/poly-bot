@@ -18,9 +18,10 @@ yfinance (cierres + dividendos + USD/COP)
   → snapshot diario en SQLite → resumen ntfy
 ```
 
-- **Estrategia `core_allocation`** (85% de la cartera): pesos fijos (60% global, 20% Colombia, 10% bonos,
+- **Estrategia `core_allocation`** (92,5% de la cartera): pesos fijos (60% global, 20% Colombia, 10% bonos,
   10% oro/cripto), rebalanceo el primer ciclo de cada mes o si un activo se desvía > 5 pp.
-- **Analistas IA `llm_claude` y `llm_gemini`** (7,5% de la cartera cada uno): cada mañana reciben los
+- **Analistas IA `llm_claude` y `llm_gemini`** (Gemini maneja 7,5% de la cartera; Claude va en
+  modo sombra, `shadow: true`: analiza y se califica igual, pero no invierte): cada mañana reciben los
   mismos datos (indicadores del universo sin los tickers de la core, la cartera, su propio historial de
   aciertos y ~30 titulares RSS) y responden JSON con esquema fijo. Cada uno opera su propia cartera
   satélite y no puede comprar lo que ya tiene el otro, así que el dashboard los compara lado a lado
